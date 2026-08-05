@@ -2223,7 +2223,6 @@ test("현재 사용자의 역할 변경 성공은 하단 탭 권한을 즉시 �
       role: "careReceiver",
     }),
   };
-  const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   let renderer: TestRenderer.ReactTestRenderer;
 
   await TestRenderer.act(async () => {
@@ -2255,11 +2254,9 @@ test("현재 사용자의 역할 변경 성공은 하단 탭 권한을 즉시 �
   await TestRenderer.act(() => {
     renderer!.root.findByProps({accessibilityLabel: "나 피보호자"}).props.onPress();
   });
-  const changeAction = alertSpy.mock.calls.at(-1)?.[2]?.find(
-    action => action.text === "변경",
-  );
+  // 역할 변경은 공용 팝업(AppDialog)에서 확인해야 진행된다.
   await TestRenderer.act(async () => {
-    changeAction?.onPress?.();
+    renderer!.root.findByProps({accessibilityLabel: "변경"}).props.onPress();
     await flushAsyncWork();
   });
 

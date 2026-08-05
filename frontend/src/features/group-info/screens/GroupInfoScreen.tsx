@@ -1,7 +1,6 @@
 import MaterialDesignIcons from '@react-native-vector-icons/material-design-icons';
 import {useEffect, useRef, useState} from 'react';
 import {
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Pressable,
@@ -13,7 +12,9 @@ import {
 
 import type {AppScreenProps, GroupRole} from '../../../app-shell';
 import {COLORS, RADII} from '../../../design/tokens';
+import {AppDialog} from '../../../shared/components/AppDialog';
 import {RetryButton} from '../../../shared/components/RetryButton';
+import {useAppDialog} from '../../../shared/hooks/useAppDialog';
 import {useHardwareBack} from '../../../shared/hooks/useHardwareBack';
 import {DeleteGroupModal} from '../components/DeleteGroupModal';
 import {
@@ -49,6 +50,7 @@ import type {
   CarnationCalendar,
   MemberCarnationLoader,
 } from '../api/carnationApi';
+import {getMemberRoleErrorMessage} from '../api/groupMemberApi';
 import type {
   GroupMembersLoader,
   MemberAliasUpdater,
@@ -151,6 +153,14 @@ export function GroupInfoScreen({
   // 주간 효자 랭킹을 비동기로 조회한다(useFeed와 같은 로더/훅 패턴).
   // API 연동 시 rankingLoader만 서버 호출로 바꾸면 화면은 그대로 재사용된다.
   const ranking = useWeeklyRanking(currentGroup.id, rankingLoader);
+
+  // 안내·확인 팝업은 안드로이드 기본 Alert 대신 앱 디자인 팝업으로 띄운다.
+  // show·close는 참조가 고정되어 있어 effect 의존성에 넣어도 재실행을 유발하지 않는다.
+  const {
+    close: closeDialog,
+    request: dialogRequest,
+    show: showDialog,
+  } = useAppDialog();
 
   const [members, setMembers] = useState<readonly GroupMember[]>(
     scoped.members,
@@ -389,23 +399,19 @@ export function GroupInfoScreen({
         if (!isActive) {
           return;
         }
-        Alert.alert(
-          '그룹 정보를 불러오지 못했어요',
-          '네트워크 연결과 그룹 접근 권한을 확인해 주세요.',
-          [
-            {text: '닫기'},
-            {
-              onPress: () => setDetailReloadCount(count => count + 1),
-              text: '다시 시도',
-            },
-          ],
-        );
+        showDialog({
+          cancelText: '닫기',
+          confirmText: '다시 시도',
+          message: '네트워크 연결과 그룹 접근 권한을 확인해 주세요.',
+          onConfirm: () => setDetailReloadCount(count => count + 1),
+          title: '그룹 정보를 불러오지 못했어요',
+        });
       });
 
     return () => {
       isActive = false;
     };
-  }, [currentGroup.id, detailReloadCount, groupDetailLoader]);
+  }, [currentGroup.id, detailReloadCount, groupDetailLoader, showDialog]);
 
   // 그룹을 전환하면 목록과 편집 중 상태(호칭 편집·임시 입력·열린 프로필)를
   // 새 그룹 기준으로 초기화해 이전 그룹의 상태가 새 그룹에 남지 않게 한다.
@@ -491,10 +497,10 @@ export function GroupInfoScreen({
           setAliasDraft('');
         })
         .catch(() => {
-          Alert.alert(
-            '호칭을 저장하지 못했습니다',
-            '네트워크와 그룹 권한을 확인한 뒤 다시 시도해 주세요.',
-          );
+          showDialog({
+            message: '네트워크와 그룹 권한을 확인한 뒤 다시 시도해 주세요.',
+            title: '호칭을 저장하지 못했습니다',
+          });
         })
         .finally(() => setUpdatingAliasMemberId(null));
       return;
@@ -560,11 +566,14 @@ export function GroupInfoScreen({
             };
           });
         })
-        .catch(() => {
-          Alert.alert(
-            '역할을 변경하지 못했습니다',
-            '관리자 권한과 구성원 상태를 확인한 뒤 다시 시도해 주세요.',
-          );
+        .catch((error: unknown) => {
+          showDialog({
+            message: getMemberRoleErrorMessage(
+              error,
+              '관리자 권한과 구성원 상태를 확인한 뒤 다시 시도해 주세요.',
+            ),
+            title: '역할을 변경하지 못했습니다',
+          });
         })
         .finally(() => setUpdatingRoleMemberId(null));
       return;
@@ -579,10 +588,10 @@ export function GroupInfoScreen({
       return;
     }
     if (!canManageRoles) {
-      Alert.alert(
-        '역할 변경 권한이 없어요',
-        '역할은 그룹 관리자(방장)만 변경할 수 있어요.',
-      );
+      showDialog({
+        message: '역할은 그룹 관리자(방장)만 변경할 수 있어요.',
+        title: '역할 변경 권한이 없어요',
+      });
       return;
     }
 
@@ -591,14 +600,13 @@ export function GroupInfoScreen({
     }
 
     // 오터치 한 번으로 구성원 역할이 바뀌지 않도록 확인 후에만 변경한다.
-    Alert.alert(
-      '역할을 변경할까요?',
-      `${resolveMemberDisplayName(member)}님의 역할을 ${roleLabel(role)}로 변경합니다.`,
-      [
-        {style: 'cancel', text: '취소'},
-        {onPress: () => applyRoleSelection(member, role), text: '변경'},
-      ],
-    );
+    showDialog({
+      cancelText: '취소',
+      confirmText: '변경',
+      message: `${resolveMemberDisplayName(member)}님의 역할을 ${roleLabel(role)}로 변경합니다.`,
+      onConfirm: () => applyRoleSelection(member, role),
+      title: '역할을 변경할까요?',
+    });
   };
 
   // 멤버십이 바뀔 수 있는 하위 화면. 복귀 시 구성원 목록·그룹 상세를 다시 조회해
@@ -973,6 +981,14 @@ export function GroupInfoScreen({
         onClose={() => setIsManagerAccessNoticeOpen(false)}
         visible={isManagerAccessNoticeOpen}
       />
+
+      {dialogRequest === null ? null : (
+        <AppDialog
+          {...dialogRequest}
+          onClose={closeDialog}
+          visible
+        />
+      )}
 
       <DeleteGroupModal
         confirmationName={resolvedGroupName}
