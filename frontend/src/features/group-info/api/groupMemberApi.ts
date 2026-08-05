@@ -139,6 +139,39 @@ export const familyGroupMemberGateway: GroupMemberGateway = {
   updateMemberRole,
 };
 
+/**
+ * API-GROUPS-010 역할 변경 실패 사유를 사용자 문구로 바꾼다.
+ *
+ * 서버가 사유를 코드로 알려주는데도 모두 같은 문구를 보여주면 사용자가
+ * 무엇을 고쳐야 하는지 알 수 없다.
+ */
+export function getMemberRoleErrorMessage(
+  error: unknown,
+  fallback: string,
+): string {
+  if (!(error instanceof ApiError)) {
+    return fallback;
+  }
+
+  switch (error.code) {
+    case 'CARE_RECEIVER_ALREADY_ACTIVE_IN_OTHER_GROUP':
+      return '해당 대상이 다른 그룹에서 피보호자 역할로 배정되어 있습니다.';
+    case 'UNAUTHORIZED':
+      return '로그인이 만료되었습니다. 다시 로그인해 주세요.';
+    case 'FORBIDDEN':
+    case 'NOT_GROUP_MANAGER':
+      return '역할은 그룹 관리자만 변경할 수 있습니다.';
+    case 'GROUP_MEMBER_NOT_FOUND':
+    case 'GROUP_MEMBER_ALREADY_LEFT':
+      return '구성원 상태가 바뀌었습니다. 그룹 정보를 다시 확인해 주세요.';
+    case 'NETWORK_ERROR':
+    case 'API_TIMEOUT':
+      return '네트워크 연결을 확인한 뒤 다시 시도해 주세요.';
+    default:
+      return fallback;
+  }
+}
+
 function parseMembersResponse(
   value: unknown,
 ): readonly GroupMember[] | null {

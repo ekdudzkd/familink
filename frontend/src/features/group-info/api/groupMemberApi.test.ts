@@ -5,6 +5,7 @@ jest.mock('react-native-config', () => ({
 
 import {ApiError, apiClient} from '../../../shared/api';
 import {
+  getMemberRoleErrorMessage,
   loadMemberProfile,
   loadMembers,
   updateMemberAlias,
@@ -161,5 +162,41 @@ describe('groupMemberApi', () => {
       code: 'INVALID_API_RESPONSE',
       kind: 'invalidResponse',
     });
+  });
+});
+
+describe('getMemberRoleErrorMessage', () => {
+  const FALLBACK = '관리자 권한과 구성원 상태를 확인한 뒤 다시 시도해 주세요.';
+
+  function apiError(code: string, status: number) {
+    return new ApiError({code, kind: 'server', message: 'failed', status});
+  }
+
+  it('다른 그룹의 활성 피보호자면 그 사유를 알려준다', () => {
+    expect(
+      getMemberRoleErrorMessage(
+        apiError('CARE_RECEIVER_ALREADY_ACTIVE_IN_OTHER_GROUP', 409),
+        FALLBACK,
+      ),
+    ).toBe('해당 대상이 다른 그룹에서 피보호자 역할로 배정되어 있습니다.');
+  });
+
+  it('권한 오류는 관리자만 변경할 수 있음을 알려준다', () => {
+    expect(getMemberRoleErrorMessage(apiError('FORBIDDEN', 403), FALLBACK)).toBe(
+      '역할은 그룹 관리자만 변경할 수 있습니다.',
+    );
+  });
+
+  it('구성원 상태가 바뀐 경우를 구분한다', () => {
+    expect(
+      getMemberRoleErrorMessage(apiError('GROUP_MEMBER_ALREADY_LEFT', 409), FALLBACK),
+    ).toBe('구성원 상태가 바뀌었습니다. 그룹 정보를 다시 확인해 주세요.');
+  });
+
+  it('모르는 코드와 ApiError가 아닌 오류는 기본 문구를 유지한다', () => {
+    expect(getMemberRoleErrorMessage(apiError('SOMETHING_ELSE', 500), FALLBACK)).toBe(
+      FALLBACK,
+    );
+    expect(getMemberRoleErrorMessage(new Error('boom'), FALLBACK)).toBe(FALLBACK);
   });
 });
