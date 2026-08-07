@@ -62,6 +62,21 @@ const EMPTY_REPORT_TARGETS: readonly CareReceiverReportTarget[] = [];
 const EMPTY_REPORT_DATES: readonly string[] = [];
 const CALL_REPORT_POLL_INTERVAL_MS = 5_000;
 const CALL_REPORT_POLL_TIMEOUT_MS = 90_000;
+// 통화 카드 좌우 끝을 일간 리포트 카드와 맞추기 위해 페이지 여백·간격을
+// 공유한다. 카드 폭은 남는 폭을 3등분해 계산한다.
+const PAGE_HORIZONTAL_PADDING = 24;
+const CALL_LIST_GAP = 14;
+const CALL_LIST_COLUMNS = 3;
+
+function callCardWidth(pageWidth: number): number {
+  const available =
+    pageWidth -
+    PAGE_HORIZONTAL_PADDING * 2 -
+    CALL_LIST_GAP * (CALL_LIST_COLUMNS - 1);
+  // 남는 폭을 그대로 3등분하면 한 줄 합계가 컨테이너와 같아져, 부동소수점
+  // 오차만으로 세 번째 카드가 다음 줄로 밀린다. 내림해 여유를 1px 남긴다.
+  return Math.max(0, Math.floor(available / CALL_LIST_COLUMNS));
+}
 
 interface ReportYearMonth {
   month: number;
@@ -166,6 +181,9 @@ export function ReportScreen({
   const calendarRequests = useRef(new Map<string, number>());
   const callRequestId = useRef(0);
   const pagerRef = useRef<ScrollView>(null);
+  // 첫 진입 페이지를 이미 정한 피보호자 구성. 같은 구성에서는 다시 옮기지 않아
+  // 사용자가 넘긴 페이지를 되돌리지 않는다.
+  const initialPageAppliedFor = useRef<string | null>(null);
   // 알림 딥링크로 진입할 멤버·통화. 목적지 날짜의 페이지 로드가 끝난 뒤 적용한다.
   // state여야 새 딥링크 소비가 적용 effect를 다시 실행한다.
   const [pendingDeepLink, setPendingDeepLink] = useState<{
@@ -608,6 +626,38 @@ export function ReportScreen({
     reportItems,
   ]);
 
+  // 첫 진입은 가입 순서가 아니라 통화 리포트가 있는 피보호자부터 보여준다.
+  // 딥링크가 있으면 그쪽이 우선이라 건드리지 않는다.
+  useEffect(() => {
+    if (
+      initialPageAppliedFor.current === pageIdentity ||
+      pendingDeepLink ||
+      reportItems.length === 0 ||
+      width <= 0 ||
+      (hasRemoteSource && remotePages.status !== "ready")
+    ) {
+      return;
+    }
+
+    initialPageAppliedFor.current = pageIdentity;
+    const index = reportItems.findIndex(
+      (item) => item.status === "ready" && item.page.todayCalls.length > 0
+    );
+    // 아무도 없으면(-1) 첫 페이지를 그대로 두고, 이미 첫 페이지면(0) 옮길 필요가 없다.
+    if (index <= 0) {
+      return;
+    }
+    pagerRef.current?.scrollTo({ animated: false, x: index * width });
+    setCurrentIndex(index);
+  }, [
+    hasRemoteSource,
+    pageIdentity,
+    pendingDeepLink,
+    remotePages.status,
+    reportItems,
+    width,
+  ]);
+
   // 페이지 로드가 끝나면 딥링크 대상 멤버로 페이저를 이동하고,
   // callSessionId가 지정된 경우 해당 통화 상세까지 연다.
   useEffect(() => {
@@ -921,19 +971,19 @@ function ReportPage({
               {isToday ? "오늘의 통화" : "선택한 날의 통화"}
             </AppText>
             {sortedTodayCalls.length > 0 ? (
-              <ScrollView
-                contentContainerStyle={styles.callList}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-              >
+              // 한 줄에 3건씩 채우고 넘치면 아래 줄로 내린다. 가로 ScrollView를
+              // 쓰면 바깥 피보호자 페이저(역시 가로)에 제스처를 뺏겨 스크롤되지
+              // 않으므로, 세로로 쌓아 페이지 스크롤에 맡긴다.
+              <View style={styles.callList} testID="call-report-list">
                 {sortedTodayCalls.map((call) => (
                   <CallReportRow
                     call={call}
                     key={call.callSessionId}
                     onPress={onOpenCall}
+                    width={callCardWidth(width)}
                   />
                 ))}
-              </ScrollView>
+              </View>
             ) : (
               <View
                 accessibilityLabel="오늘 통화 리포트 없음"
@@ -1120,9 +1170,10 @@ function EmptyReportState({ displayName }: { displayName: string }) {
 
 const styles = StyleSheet.create({
   callList: {
-    gap: 14,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: CALL_LIST_GAP,
     paddingBottom: 8,
-    paddingHorizontal: 4,
   },
   callSection: {
     marginTop: 42,
@@ -1263,8 +1314,8 @@ const styles = StyleSheet.create({
   },
   pageContent: {
     paddingBottom: 28,
-    paddingHorizontal: 24,
-    paddingTop: 30,
+    paddingHorizontal: PAGE_HORIZONTAL_PADDING,
+    paddingTop: 16,
   },
   pendingCard: {
     alignItems: "center",
